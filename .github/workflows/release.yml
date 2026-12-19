@@ -7,25 +7,36 @@ on:
       - v*
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: macos-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
         with:
           submodules: 'true'
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check release rules
+        run: python3 tools/test_release_ref.py
 
       - name: Select Xcode
         run: |
           sudo xcode-select -s /Applications/Xcode_26.3.0.app
 
       - name: Compile Feather
-        run: | 
+        run: |
           agvtool new-version -all $(git rev-parse HEAD)
           make
           mkdir upload
-          mv packages/* upload/
+          cp packages/Feather.ipa packages/Install-validation.json upload/
 
       - name: Extract Version
         id: get_version
@@ -43,16 +54,35 @@ jobs:
             upload/Install-validation.json
           if-no-files-found: error
 
-      - name: Create Release
-        if: github.ref != 'refs/heads/dr-store-interface-audit'
-        uses: softprops/action-gh-release@v2
+      - name: Prepare base IPA for signing
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          test "$GITHUB_REF_NAME" = "v$VERSION"
+          python3 tools/promote_ipa.py upload/Feather.ipa draft/Feather.ipa --version "$VERSION" --commit "$GITHUB_SHA"
+          cp upload/Install-validation.json draft/
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
-          name: Feather v${{ env.VERSION }}
-          tag_name: v${{ env.VERSION }}
-          files: |
-            upload/*
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-          draft: true
+          name: release-files
+          path: draft/
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: draft
+      - name: Create unpublished DR Store draft
         env:
-          GITHUB_TOKEN: ${{ env.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" draft/Feather.ipa draft/Install-validation.json \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "DR Store $GITHUB_REF_NAME" \
+            --notes "Base IPA for signing. Physical iPhone verification pending."
