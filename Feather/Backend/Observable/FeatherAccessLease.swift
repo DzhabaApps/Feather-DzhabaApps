@@ -68,8 +68,28 @@ enum FeatherAccessError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .expired: return "Подписка закончилась. Продлите её на сайте DR Store."
-        case .disabled: return "Доступ к этой сборке отключён. Проверьте ссылку на установку в разделе «Моя подписка» на сайте DR Store."
+        case .disabled: return "Откройте «Мой DR Store» на этом iPhone и проверьте, доступна ли новая установка."
         default: return "Не удалось проверить подписку. Подключитесь к интернету и повторите проверку."
+        }
+    }
+}
+
+enum SubscriptionReminderPlan {
+    static let days = [7, 1]
+
+    // A verification timeout is not a cancellation of the subscription.
+    static func schedule(state: FeatherAccessState, expiry: Date?, now: Date) -> [Int: Date]? {
+        switch state {
+        case .verificationRequired: return nil
+        case .disabled, .expired: return [:]
+        case .active:
+            guard let expiry else { return nil }
+            var result: [Int: Date] = [:]
+            for day in days {
+                let date = expiry.addingTimeInterval(-Double(day * 86400))
+                if date > now { result[day] = date }
+            }
+            return result
         }
     }
 }

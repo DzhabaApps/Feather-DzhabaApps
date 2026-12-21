@@ -5,6 +5,7 @@ import NimbleViews
 struct SourcesView: View {
     @StateObject private var catalog: DzhabaCatalogModel
     @State private var category: CatalogCategory
+    @AppStorage(CatalogFavorites.key) private var favoriteData = Data()
     @State private var search = ""
     private let preview: Bool
     init(previewCategory: CatalogCategory? = nil, previewNews: Bool = false) {
@@ -13,9 +14,12 @@ struct SourcesView: View {
         _category = State(initialValue: previewCategory ?? .all)
     }
     private var apps: [ASRepository.App] {
-        (catalog.repository?.apps ?? []).filter { app in
-            let matchesCategory = category == .all || CatalogCategory.resolve(bundleID: app.id, metadata: app.category) == category
-            let text = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let favorites = CatalogFavorites(favoriteData)
+        let text = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (catalog.repository?.apps ?? []).filter { app in
+            let matchesCategory = category == .favorites
+                ? favorites.contains(app.id)
+                : category == .all || CatalogCategory.resolve(bundleID: app.id, metadata: app.category) == category
             let matchesSearch = text.isEmpty || app.currentName.localizedCaseInsensitiveContains(text)
                 || (app.currentDescription?.localizedCaseInsensitiveContains(text) ?? false)
             return matchesCategory && matchesSearch
@@ -50,7 +54,7 @@ struct SourcesView: View {
                     }
                 }
                 if let source = catalog.repository {
-                    if let news = source.news, !news.isEmpty {
+                    if category != .favorites, let news = source.news, !news.isEmpty {
                         SourceNewsView(news: news)
                             .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                             .listRowSeparator(.hidden)
@@ -73,10 +77,18 @@ struct SourcesView: View {
                         }
                     if apps.isEmpty {
                         VStack(spacing: 12) {
-                            Image(systemName: search.isEmpty ? category.icon : "magnifyingglass").font(.largeTitle)
-                            Text(search.isEmpty ? "В этой категории пока нет приложений" : "Ничего не найдено").font(.headline)
-                            Text(search.isEmpty ? "Новые приложения появятся здесь после добавления в каталог." : "Попробуйте другое название или выберите категорию «Все».")
-                                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            if category == .favorites && search.isEmpty {
+                                Image(systemName: "heart").font(.largeTitle).foregroundStyle(Color.accentColor)
+                                Text("Здесь появится избранное").font(.headline)
+                                Text("Нажмите на сердечко в карточке приложения, чтобы сохранить его здесь.")
+                                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                                Button("Все приложения") { category = .all }.buttonStyle(.bordered)
+                            } else {
+                                Image(systemName: search.isEmpty ? category.icon : "magnifyingglass").font(.largeTitle)
+                                Text(search.isEmpty ? "В этой категории пока нет приложений" : "Ничего не найдено").font(.headline)
+                                Text(search.isEmpty ? "Новые приложения появятся здесь после добавления в каталог." : "Попробуйте другое название или выберите категорию «Все».")
+                                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            }
                         }.frame(maxWidth: .infinity).padding(.vertical, 28).listRowSeparator(.hidden)
                     }
                 } else if catalog.isLoading {

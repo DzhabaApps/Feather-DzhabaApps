@@ -4,18 +4,42 @@ import CryptoKit
 import Security
 import Darwin
 
+// Accessed under the manager lock. Coalesce forced checks during a pending request.
+struct AccessRefreshGate {
+    private(set) var refreshing = false
+    private var nextAttempt: TimeInterval = 0
+    private var queued = false
+
+    mutating func begin(at now: TimeInterval, force: Bool) -> Bool {
+        if refreshing {
+            if force { queued = true }
+            return false
+        }
+        guard force || now >= nextAttempt else { return false }
+        refreshing = true
+        nextAttempt = now + 60
+        return true
+    }
+
+    mutating func finish() -> Bool {
+        refreshing = false
+        defer { queued = false }
+        return queued
+    }
+}
+
 final class FeatherAccessManager: ObservableObject, @unchecked Sendable {
     static let shared = FeatherAccessManager()
     @Published private(set) var state: FeatherAccessState = .verificationRequired
     @Published private(set) var isChecking = false
+    @Published private(set) var lastCheckFailed = false
     @Published private(set) var hasChecked = false
     @Published private(set) var expiresAt: Date?
     private let lock = NSLock()
     private let configuration: FeatherAccessConfiguration?
     private let publicKey: Data?
     private var cache: Cache?
-    private var refreshing = false
-    private var nextAttempt: TimeInterval = 0
+    private var gate = AccessRefreshGate()
     private var nextBackgroundRefresh: TimeInterval = 0
     private var timer: AnyCancellable?
     private let endpoint = URL(string: "https://dzhabaapps.ru/api/feather/access/lease")!
@@ -76,7 +100,7 @@ final class FeatherAccessManager: ObservableObject, @unchecked Sendable {
         guard let elapsed = FeatherAccessClock.elapsed(savedTick: cache.tick, currentTick: Self.tick(),
             savedWall: cache.wall, currentWall: Date().timeIntervalSince1970,
             savedBoot: cache.boot, currentBoot: Self.bootIdentity())
-        else { return (.verificationRequired, Date(timeIntervalSince1970: Double(lease.expires_at))) }
+        else { return (.verificationRequired, nil) }
         return (lease.state(elapsed: elapsed), lease.expires_at > 0 ? Date(timeIntervalSince1970: Double(lease.expires_at)) : nil)
     }
 
@@ -111,16 +135,14 @@ final class FeatherAccessManager: ObservableObject, @unchecked Sendable {
 
     private func beginRefresh(force: Bool) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard !refreshing, force || Self.tick() >= nextAttempt else { return false }
-        refreshing = true
-        nextAttempt = Self.tick() + 60
+        guard gate.begin(at: Self.tick(), force: force) else { return false }
         nextBackgroundRefresh = Self.tick() + 300
         return true
     }
 
     private func refreshIfDue() {
         lock.lock()
-        let due = configuration != nil && !refreshing && Self.tick() >= nextBackgroundRefresh
+        let due = configuration != nil && !gate.refreshing && Self.tick() >= nextBackgroundRefresh
         lock.unlock()
         if due { Task { await self.refresh() } }
     }
@@ -131,14 +153,16 @@ final class FeatherAccessManager: ObservableObject, @unchecked Sendable {
             cache = newCache
             nextBackgroundRefresh = Self.tick() + 3600
         }
-        refreshing = false
+        let retry = gate.finish()
         lock.unlock()
         if let newCache, let data = try? JSONEncoder().encode(newCache) { writeKeychain(data) }
         publish()
         DispatchQueue.main.async { [weak self] in
+            self?.lastCheckFailed = newCache == nil
             self?.hasChecked = true
-            self?.isChecking = false
+            self?.isChecking = retry
         }
+        if retry { Task { await self.refresh(force: true) } }
     }
 
     func refresh(force: Bool = false) async {

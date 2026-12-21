@@ -8,7 +8,7 @@ assert(CatalogCategory.resolve(bundleID: "unknown", metadata: nil) == .other)
 assert(CatalogCategory.resolve(bundleID: "unknown", metadata: "unrecognized") == .other)
 assert(CatalogCategory.resolve(bundleID: "com.flavorvault.savor", metadata: "utilities") == .other)
 assert(CatalogCategory.resolve(bundleID: "new.social", metadata: "Social Networking") == .social)
-assert(CatalogCategory.storeFilters == [.all, .finance, .social, .games, .other])
+assert(CatalogCategory.storeFilters == [.all, .favorites, .finance, .social, .games, .other])
 for category in ["utilities", "media", "education", "shopping", "Фото и видео", "Обучение"] {
     assert(CatalogCategory.resolve(bundleID: "net.whatsapp.whatsapp", metadata: category) == .other)
 }
@@ -28,3 +28,13 @@ assert(SubscriptionPresentation.accountURL.absoluteString == "https://dzhabaapps
 assert(SubscriptionPresentation.expiry(date).contains(".1970 "))
 assert(!SubscriptionPresentation.expiry(date).contains("AM"))
 print("Catalog: metadata precedence, current 26-app classification, unknown fallback and Russian subscription date passed")
+
+let empty = CatalogFavorites(Data())
+assert(!empty.contains(nil) && CatalogFavorites.key(for: " ") == nil)
+let saved = CatalogFavorites(empty.toggling("Com.Test.One"))
+assert(saved.contains("com.test.one"))
+let both = CatalogFavorites(saved.toggling("com.test.two"))
+let remaining = CatalogFavorites(both.toggling("COM.TEST.ONE"))
+assert(!remaining.contains("com.test.one") && remaining.contains("com.test.two"))
+assert(!CatalogFavorites(Data([0])).contains("com.test.one"))
+print("Favorites: save, reload, remove and missing IDs passed")

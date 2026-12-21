@@ -13,6 +13,7 @@ import NukeUI
 
 // MARK: - SourceAppsDetailView
 struct SourceAppsDetailView: View {
+	@AppStorage(CatalogFavorites.key) private var favoriteData = Data()
 	@ObservedObject var downloadManager = DownloadManager.shared
 	@State private var _downloadProgress: Double = 0
 	@State var cancellable: AnyCancellable? // Combine
@@ -147,6 +148,17 @@ struct SourceAppsDetailView: View {
 		.task { await InstructionCatalog.shared.load() }
 		.shouldSetInset()
 		.toolbar {
+			if let id = CatalogFavorites.key(for: app.id) {
+				ToolbarItem(placement: .topBarTrailing) {
+					let saved = CatalogFavorites(favoriteData).contains(id)
+					Button {
+						favoriteData = CatalogFavorites(favoriteData).toggling(id)
+					} label: {
+						Image(systemName: saved ? "heart.fill" : "heart")
+					}
+					.accessibilityLabel(saved ? "Убрать из избранного" : "Добавить в избранное")
+				}
+			}
 			NBToolbarButton(
 				systemImage: "square.and.arrow.up",
 				placement: .topBarTrailing

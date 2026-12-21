@@ -101,7 +101,7 @@ struct InstallPreviewView: View {
                             .disabled(retryTask != nil)
                         Button {
                             UIAlertController.showAlertWithOk(title: "Установка ожидает подтверждения",
-                                message: "Разрешите загрузку в системном окне iOS. Если окно закрыли и значок приложения остался в ожидании, зажмите его на экране «Домой», приостановите загрузку, затем вернитесь в DR Store и нажмите «Повторить установку». Скачивать приложение из каталога заново не нужно.")
+                                message: .localized("Installation troubleshooting"))
                         } label: { Image(systemName: "questionmark.circle").frame(minWidth: 44, minHeight: 44) }
                             .accessibilityLabel("Как продолжить установку")
                     }

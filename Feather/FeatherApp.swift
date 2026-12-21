@@ -22,6 +22,7 @@ struct FeatherApp: App {
 	@StateObject private var access = FeatherAccessManager.shared
 	@StateObject private var incoming = IncomingPackageImporter.shared
 	@Environment(\.scenePhase) private var scenePhase
+	@State private var returningFromSubscription = false
 	@AppStorage("Feather.userTintColor") private var accentHex = "#7866E8"
 	let storage = Storage.shared
 
@@ -48,10 +49,29 @@ struct FeatherApp: App {
 			.overlay {
 				if access.state != .active { FeatherAccessView(access: access) }
 			}
+			.environment(\.openURL, OpenURLAction { url in
+				if url == SubscriptionPresentation.accountURL || url == SubscriptionPresentation.renewalURL {
+					returningFromSubscription = true
+				}
+				return .systemAction
+			})
 			.task { incoming.recoverInbox(); await access.refresh(); incoming.processPending(); downloadManager.processForegroundDownloads() }
-			.onChange(of: access.state) { _ in incoming.processPending() }
+			.onChange(of: access.state) { _ in
+				incoming.processPending()
+				SubscriptionReminders.shared.synchronize()
+			}
+			.onChange(of: access.expiresAt) { _ in SubscriptionReminders.shared.synchronize() }
+			.onAppear { SubscriptionReminders.shared.synchronize() }
 			.onChange(of: scenePhase) { phase in
-				if phase == .active { incoming.recoverInbox(); Task { await access.refresh(); incoming.processPending(); downloadManager.processForegroundDownloads() } }
+				guard phase == .active else { return }
+				let recheck = returningFromSubscription
+				returningFromSubscription = false
+				incoming.recoverInbox()
+				Task {
+					await access.refresh(force: recheck)
+					incoming.processPending()
+					downloadManager.processForegroundDownloads()
+				}
 			}
 			.overlay {
 				if let name = repositoryInstaller.signingName {

@@ -4,6 +4,8 @@ import NimbleViews
 import Nuke
 
 struct SettingsView: View {
+	@ObservedObject private var reminders = SubscriptionReminders.shared
+	@Environment(\.scenePhase) private var phase
 	@ObservedObject private var access = FeatherAccessManager.shared
 	var previewState: FeatherAccessState? = nil
 	var previewExpiry: Date? = nil
@@ -23,6 +25,25 @@ struct SettingsView: View {
 					LabeledContent("Статус", value: subscriptionStatus)
 					if let expiry = previewExpiry ?? access.expiresAt {
 						LabeledContent((previewState ?? access.state) == .expired ? "Срок истёк" : "Действует до", value: SubscriptionPresentation.expiry(expiry))
+					}
+					if previewState == nil {
+						Toggle(isOn: Binding(get: { reminders.enabled }, set: { value in
+							Task { await reminders.setEnabled(value) }
+						})) {
+							VStack(alignment: .leading, spacing: 3) {
+								Text("Напомнить об окончании")
+								Text("За 7 дней и за сутки").font(.footnote).foregroundStyle(.secondary)
+							}
+						}
+						.disabled(reminders.requesting)
+						.task(id: phase) {
+							if phase == .active { await reminders.checkPermission() }
+						}
+						if reminders.denied, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+							Link("Разрешить уведомления в iOS", destination: url)
+						} else if reminders.schedulingFailed {
+							Text("Не удалось настроить напоминания. Попробуйте включить их ещё раз.").font(.footnote)
+						}
 					}
 					Link("Продлить подписку", destination: SubscriptionPresentation.renewalURL)
 					Link("Поддержка", destination: SubscriptionPresentation.supportURL)
@@ -147,14 +168,47 @@ struct StorageSettingsView: View {
 }
 
 struct FizerHelpView: View {
-	var body: some View {
-		NBList(.localized("Help")) {
-			Section {
-				Button(.localized("Contact support"), systemImage: "message") { UIApplication.open("https://t.me/dzhabaraduev") }
-			}
-			NBSection(.localized("Installation is stuck")) { Text(.localized("Installation troubleshooting")) }
-			NBSection("Поддержка и гарантия") { Text(.localized("Certificate troubleshooting")) }
-			NBSection(.localized("Install from repository")) { Text(.localized("Repository installation explanation")) }
-		}
-	}
+    var subscriptionOnly = false
+    @State private var showTroubleshooting = true
+
+    var body: some View {
+        NBList(.localized("Help")) {
+            Section {
+                Link(destination: SubscriptionPresentation.supportURL) {
+                    Label("Написать в поддержку", systemImage: "message")
+                }
+                Link(destination: SubscriptionPresentation.accountURL) {
+                    Label("Мой DR Store", systemImage: "person.crop.circle")
+                }
+            }
+            if !subscriptionOnly {
+                Section("Установка приложений") {
+                    DisclosureGroup(isExpanded: $showTroubleshooting) {
+                        answer(.localized("Installation troubleshooting"))
+                    } label: { Text(verbatim: .localized("Installation is stuck")) }
+                    topic("Как установить приложение?", .localized("Repository installation explanation"))
+                    topic("Как обновить копию?", "При установке новой версии найдите нужное название в разделе «Ваши копии» и нажмите «Обновить». Кнопка «Создать копию» добавит ещё одно приложение.")
+                    topic("Как освободить место?", "В настройках DR Store откройте «Хранилище» и выберите «Удалить скачанные файлы». Установленные приложения останутся на iPhone. Для повторной установки файл придётся скачать заново.")
+                }
+            }
+            Section("Подписка и оплата") {
+                topic("Как продлить подписку?", "Нажмите «Продлить подписку» на экране истёкшей подписки или в настройках DR Store. На сайте выберите срок. До оплаты вы увидите, понадобится ли переустановка.")
+                topic("Я оплатил, а доступ не появился", "Откройте «Мой DR Store» на этом iPhone и проверьте статус заказа. Если деньги списались, не платите повторно. Если подписка уже активна и переустановка не нужна, вернитесь в приложение и нажмите «Проверить продление» на экране истёкшей подписки.")
+                topic("Что нужно переустановить?", "Если на сайте указано «С переустановкой», сначала сохраните важные данные. При удалении приложений они могут потеряться. Установите DR Store заново из раздела «Мой DR Store». Затем скачайте только те приложения, которыми хотите пользоваться дальше.")
+                topic("Что входит в гарантию?", .localized("Certificate troubleshooting"))
+            }
+        }
+    }
+
+    private func topic(_ title: String, _ text: String) -> some View {
+        DisclosureGroup { answer(text) } label: { Text(verbatim: title) }
+    }
+
+    private func answer(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 6)
+    }
 }
