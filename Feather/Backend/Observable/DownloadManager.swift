@@ -9,9 +9,22 @@ import Foundation
 import Combine
 import UIKit
 import BackgroundTasks
+import Network
+
+final class DownloadNetwork {
+    static let shared = DownloadNetwork()
+    private let monitor = NWPathMonitor()
+    private init() { monitor.start(queue: DispatchQueue(label: "DRStore.network")) }
+    func warn(_ size: Int64) -> Bool {
+        size >= 200_000_000 && monitor.currentPath.usesInterfaceType(.cellular)
+    }
+}
 
 class Download: Identifiable, @unchecked Sendable {
     let cancellation = DownloadCancellation()
+    var rate = TransferRate()
+    @Published var details = ""
+    @Published var paused = false
 	@Published var progress: Double = 0.0
 	@Published var bytesDownloaded: Int64 = 0
 	@Published var totalBytes: Int64 = 0
@@ -67,10 +80,15 @@ class DownloadManager: NSObject, ObservableObject {
 
     override init() {
         super.init()
+        _ = DownloadNetwork.shared
         for record in store.records() {
             records[record.id] = record
             let download = Download(id: record.id, url: record.url, source: record.source, displayName: record.displayName)
             if store.isReady(record) { download.progress = 1 }
+            else if record.paused == true {
+                download.paused = true
+                download.details = "На паузе. После перезапуска загрузка начнётся заново."
+            }
             downloads.append(download)
         }
         // Match upstream/provider Feather: in-process downloads, kept running by
@@ -158,9 +176,13 @@ class DownloadManager: NSObject, ObservableObject {
         // The journal retains the intent; foreground entry resumes this task.
     }
 
-    func startDownload(from url: URL, id: String = UUID().uuidString, source: URL? = nil, displayName: String? = nil) -> Download {
+    func startDownload(from url: URL, id: String = UUID().uuidString, source: URL? = nil, displayName: String? = nil, size: Int64? = nil) -> Download {
         let download = Download(id: id, url: url, source: source, displayName: displayName)
         guard FeatherAccessManager.shared.permitsAccess() else { return download }
+        if let size, !GameDataSource.hasRoom(size) {
+            reportError("Недостаточно места на iPhone. Освободи место и повтори загрузку.")
+            return download
+        }
         return enqueue(download)
     }
 
@@ -243,7 +265,15 @@ class DownloadManager: NSObject, ObservableObject {
             let description = try JSONEncoder().encode(attempt)
             try store.save(attempt)
             records[download.id] = attempt
-            let task = _session.downloadTask(with: attempt.url)
+            let task: URLSessionDownloadTask
+            if let data = download.resumeData {
+                task = _session.downloadTask(withResumeData: data)
+                download.resumeData = nil
+            } else {
+                task = _session.downloadTask(with: attempt.url)
+            }
+            download.details = ""
+            download.rate = TransferRate()
             task.taskDescription = String(data: description, encoding: .utf8)
             download.task = task
             task.resume()
@@ -261,8 +291,27 @@ class DownloadManager: NSObject, ObservableObject {
         return download
     }
 
+    func pauseDownload(_ download: Download) {
+        guard !download.paused, download.progress < 1, var record = records[download.id],
+              !store.isReady(record) else { return }
+        record.paused = true
+        do { try store.save(record) } catch { reportError("Не удалось сохранить паузу."); return }
+        records[download.id] = record
+        download.paused = true
+        if download.task?.state == .running { download.task?.suspend() }
+        download.details = "На паузе"
+        updateAudioRuntime()
+    }
+
     func resumeDownload(_ download: Download) {
-        guard FeatherAccessManager.shared.permitsAccess(), let record = records[download.id], !store.isReady(record) else { return }
+        guard FeatherAccessManager.shared.permitsAccess(), var record = records[download.id], !store.isReady(record) else { return }
+        record.paused = false
+        do { try store.save(record) } catch { reportError("Не удалось продолжить загрузку."); return }
+        records[download.id] = record
+        download.paused = false
+        download.details = ""
+        download.rate = TransferRate()
+        startProgress(download)
         if let task = download.task { task.resume(); updateAudioRuntime() } else { beginTask(download, record: record) }
     }
 
@@ -336,7 +385,7 @@ class DownloadManager: NSObject, ObservableObject {
         let foreground = UIApplication.shared.applicationState == .active
         if foreground, let message = pendingError { pendingError = nil; reportError(message) }
         for download in downloads {
-            guard !download.cancellation.isCancelled else { continue }
+            guard !download.cancellation.isCancelled, !download.paused else { continue }
             guard let record = records[download.id], !processing.contains(download.id) else { continue }
             if foreground { startProgress(download) }
             if foreground, download.task?.state == .suspended { download.task?.resume(); updateAudioRuntime() }
@@ -356,7 +405,24 @@ class DownloadManager: NSObject, ObservableObject {
                 if RepositoryInstallCoordinator.shared.libraryApp(for: record.source) != nil { finish(download, success: true); continue }
                 processing.insert(download.id)
                 updateAudioRuntime()
-                try? handlePachageFile(url: store.packageURL(record), dl: download)
+                let package = store.packageURL(record)
+                if let digest = GameDataSource.digest(record.url) {
+                    download.details = "Проверяем файл…"
+                    Task { @MainActor in
+                        do {
+                            try await Task.detached(priority: .utility) {
+                                try GameDataSource.verify(package, expected: digest)
+                            }.value
+                            guard !download.cancellation.isCancelled else { return }
+                            download.details = ""
+                            try handlePachageFile(url: package, dl: download)
+                        } catch {
+                            guard !download.cancellation.isCancelled else { return }
+                            finish(download)
+                            reportError(error.localizedDescription)
+                        }
+                    }
+                } else { try? handlePachageFile(url: package, dl: download) }
             } else if foreground, download.task == nil, FeatherAccessManager.shared.permitsAccess() {
                 // A user force-quit cancels iOS transfers; restarting the app permits a fresh attempt.
                 beginTask(download, record: record)
@@ -390,6 +456,8 @@ extension DownloadManager: URLSessionDownloadDelegate {
                 throw NSError(domain: "Fizer.Download", code: 1, userInfo: [NSLocalizedDescriptionKey: "Сервер не смог выдать файл. Попробуйте скачать приложение снова."])
             }
             // Move synchronously: URLSession deletes its temporary file after this delegate returns.
+            download.details = ""
+            download.paused = false
             try store.receive(location, for: record)
             download.progress = 1
             #if !targetEnvironment(macCatalyst)
@@ -408,6 +476,9 @@ extension DownloadManager: URLSessionDownloadDelegate {
         download.progress = totalBytesExpectedToWrite > 0 ? Double(totalBytesWritten) / Double(totalBytesExpectedToWrite) : 0
         download.bytesDownloaded = totalBytesWritten
         download.totalBytes = totalBytesExpectedToWrite
+        if !download.paused, let text = download.rate.update(totalBytesWritten, total: totalBytesExpectedToWrite) {
+            download.details = text
+        }
         #if !targetEnvironment(macCatalyst)
         if #available(iOS 26.0, *) {
             BackgroundTaskManager.shared.updateProgress(for: download.id, progress: download.overallProgress,
@@ -426,8 +497,16 @@ extension DownloadManager: URLSessionDownloadDelegate {
             processReadyDownloads()
             return
         }
-        finish(download)
         let failure = error as NSError
+        if failure.domain == NSURLErrorDomain && [NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut,
+              NSURLErrorNotConnectedToInternet, NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost].contains(failure.code) {
+            download.task = nil
+            download.resumeData = failure.userInfo[NSURLSessionDownloadTaskResumeData] as? Data
+            pauseDownload(download)
+            download.details = download.resumeData == nil ? "Сеть недоступна. Начать заново?" : "Связь прервалась. Можно продолжить."
+            return
+        }
+        finish(download)
         if failure.domain == NSURLErrorDomain && [NSURLErrorCannotCreateFile, NSURLErrorCannotWriteToFile, NSURLErrorCannotMoveFile].contains(failure.code) {
             reportError("Не удалось сохранить файл приложения. Проверьте свободное место на iPhone и повторите загрузку. Если ошибка повторяется, закройте и откройте Feather.")
         } else {

@@ -8,6 +8,7 @@ struct BackgroundDownloadRecord: Codable {
     let source: URL
     let displayName: String
     var attempt: UUID? = nil
+    var paused: Bool? = nil
     var cancelled: Bool? = nil
 }
 

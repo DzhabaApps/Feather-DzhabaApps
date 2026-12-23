@@ -42,6 +42,8 @@ struct DownloadHeaderView: View {
 
 struct DownloadItemView: View {
 	let download: Download
+	@State private var paused = false
+	@State private var details = ""
 	@State private var progress: Double = 0
 	@State private var bytesDownloaded: Int64 = 0
 	@State private var totalBytes: Int64 = 0
@@ -52,12 +54,18 @@ struct DownloadItemView: View {
 			HStack {
 				Text(download.displayName).font(.subheadline).lineLimit(1)
 				Spacer()
+				if progress < 1 && !download.onlyArchiving {
+					Button(paused ? "Продолжить" : "Пауза") {
+						if paused { DownloadManager.shared.resumeDownload(download) }
+						else { DownloadManager.shared.pauseDownload(download) }
+					}.font(.caption.bold()).buttonStyle(.borderless)
+				}
 				Button("Отменить", role: .cancel) {
 					DownloadManager.shared.cancelDownload(download)
 				}.font(.caption).buttonStyle(.borderless)
 			}
 			
-			ProgressView(value: overallProgress)
+			ProgressView(value: min(1, max(0, overallProgress)))
 				.progressViewStyle(.linear)
 			
 			HStack {
@@ -71,8 +79,13 @@ struct DownloadItemView: View {
 			}
 			.font(.caption)
 			.foregroundColor(.secondary)
+			if !details.isEmpty {
+				Text(details).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+			}
 		}
 		.padding(.vertical, 4)
+		.onReceive(download.$paused) { paused = $0 }
+		.onReceive(download.$details) { details = $0 }
 		.onReceive(download.$progress) { self.progress = $0 }
 		.onReceive(download.$bytesDownloaded) { self.bytesDownloaded = $0 }
 		.onReceive(download.$totalBytes) { self.totalBytes = $0 }
@@ -82,6 +95,6 @@ struct DownloadItemView: View {
 	private var overallProgress: Double {
 		download.onlyArchiving
 			? unpackageProgress
-			: (0.3 * unpackageProgress) + (0.7 * progress)
+			: (progress >= 1 ? 1 : progress)
 	}
 }

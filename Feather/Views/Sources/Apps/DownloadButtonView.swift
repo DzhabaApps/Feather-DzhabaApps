@@ -7,6 +7,8 @@ struct DownloadButtonView: View {
 	let app: ASRepository.App
 	@ObservedObject private var downloadManager = DownloadManager.shared
 	@ObservedObject private var installer = RepositoryInstallCoordinator.shared
+	@State private var warnMobile = false
+	@State private var paused = false
 	@State private var downloadProgress: Double = 0
 	@State private var cancellable: AnyCancellable?
 
@@ -26,27 +28,31 @@ struct DownloadButtonView: View {
 		Group {
 			if let download {
 				Button {
-					if download.progress < 1 { downloadManager.cancelDownload(download) }
+					if paused { downloadManager.resumeDownload(download) }
+					else if download.progress < 1 { downloadManager.pauseDownload(download) }
 				} label: {
 					ZStack {
 						Circle().trim(from: 0, to: downloadProgress)
 							.stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.3, lineCap: .round))
 							.rotationEffect(.degrees(-90)).frame(width: 31, height: 31)
-						Image(systemName: download.progress >= 1 ? "archivebox" : "square.fill")
+						Image(systemName: download.progress >= 1 ? "archivebox" : (paused ? "play.fill" : "pause.fill"))
 							.font(.footnote.bold())
 					}
 				}
 				.buttonStyle(.borderless)
+				.onReceive(download.$paused) { paused = $0 }
 				.disabled(download.progress >= 1)
-				.accessibilityLabel(.localized(download.progress >= 1 ? "Unpacking" : "Cancel download"))
+				.accessibilityLabel(Text(download.progress >= 1 ? "Подготовка" : (paused ? "Продолжить" : "Пауза")))
 				.accessibilityValue("\(Int(downloadProgress * 100))%")
 			} else {
 				let downloaded = localApp
 				Button {
 					if let downloaded {
 						installer.chooseInstallation(downloaded)
-					} else if let url = app.currentDownloadUrl, let source {
-						_ = downloadManager.startDownload(from: url, id: source.absoluteString, source: source, displayName: app.name)
+					} else if DownloadNetwork.shared.warn(app.currentSize ?? 0) {
+						warnMobile = true
+					} else {
+						beginDownload()
 					}
 				} label: {
 					Text(.localized(downloaded == nil ? "Download" : "Install"))
@@ -58,10 +64,20 @@ struct DownloadButtonView: View {
 				.disabled(source == nil || installer.isBusy)
 			}
 		}
+		.alert("Скачать через мобильную сеть?", isPresented: $warnMobile) {
+			Button("Скачать") { beginDownload() }
+			Button("Отмена", role: .cancel) {}
+		} message: { Text("Размер приложения — \(GameDataSource.byteCount(app.currentSize ?? 0)).") }
 		.onAppear(perform: setupObserver)
 		.onDisappear { cancellable?.cancel() }
 		.onChange(of: downloadManager.downloads.description) { _ in setupObserver() }
 		.animation(.easeInOut(duration: 0.3), value: download != nil)
+	}
+
+	private func beginDownload() {
+		guard let url = app.currentDownloadUrl, let source else { return }
+		_ = downloadManager.startDownload(from: url, id: source.absoluteString, source: source,
+			displayName: app.name, size: app.currentSize)
 	}
 
 	private func setupObserver() {

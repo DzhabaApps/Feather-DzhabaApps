@@ -6,6 +6,7 @@ struct GameDataFileRow: View {
     let file: ASRepository.App.AdditionalFile
     @ObservedObject private var download = GameDataDownload.shared
     @State private var saving: Export?
+    @State private var warnMobile = false
     @State private var confirmDelete = false
     @State private var saveError: String?
     @State private var savedFolder = false
@@ -27,7 +28,7 @@ struct GameDataFileRow: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 AdditionalFileTitle(file: file)
-                if download.transfer != nil || download.working {
+                if matches || (download.transfer == nil && download.working) {
                     Menu {
                         if download.working {
                             Button { download.pause() } label: {
@@ -48,8 +49,12 @@ struct GameDataFileRow: View {
                     } label: {
                         Image(systemName: "ellipsis.circle").font(.title3)
                     }.accessibilityLabel("Действия с загрузкой").disabled(download.installing)
-                } else {
-                    Button { savedFolder = false; download.start(share: file.url) } label: {
+                } else if download.transfer == nil {
+                    Button {
+                        savedFolder = false
+                        if DownloadNetwork.shared.warn(file.size) { warnMobile = true }
+                        else { download.start(share: file.url, size: file.size) }
+                    } label: {
                         AdditionalFileAction(title: "Скачать", icon: "arrow.down")
                     }.buttonStyle(.plain)
                 }
@@ -63,6 +68,8 @@ struct GameDataFileRow: View {
                     } else {
                         ProgressView("Готовим распаковку…")
                     }
+                } else if download.verifying {
+                    ProgressView("Проверяем файл…")
                 } else if download.ready {
                     Text(download.preparedFolder == nil ? "Файл скачан" : "Папка готова к переносу")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -86,8 +93,11 @@ struct GameDataFileRow: View {
                             Text(fraction, format: .percent.precision(.fractionLength(0)))
                         }.font(.footnote).monospacedDigit()
                     }
+                    if download.working && !download.details.isEmpty {
+                        Text(download.details).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                    }
                     if !download.working {
-                        Button { download.start(share: file.url) } label: {
+                        Button { download.start(share: file.url, size: file.size) } label: {
                             AdditionalFileAction(title: "Продолжить", icon: "arrow.down")
                         }.buttonStyle(.plain)
                     }
@@ -115,6 +125,10 @@ struct GameDataFileRow: View {
             }
             Button("Назад", role: .cancel) {}
         }
+        .alert("Скачать через мобильную сеть?", isPresented: $warnMobile) {
+            Button("Скачать") { download.start(share: file.url, size: file.size) }
+            Button("Отмена", role: .cancel) {}
+        } message: { Text("Размер файла — \(GameDataSource.byteCount(file.size)).") }
         .sheet(item: $saving) { item in
             GameDataExporter(url: item.url, asCopy: item.asCopy) { result in
                 saving = nil

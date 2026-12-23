@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -23,6 +24,7 @@ enum GameDataSource {
         let name: String
         let size: Int64?
         let file: URL?
+        var sha256: String? = nil
     }
 
     private struct DownloadLink: Decodable {
@@ -106,14 +108,82 @@ enum GameDataSource {
     }
 
     enum Failure: LocalizedError {
-        case folder, changed, rateLimited
+        case folder, changed, rateLimited, corrupt, noSpace
 
         var errorDescription: String? {
             switch self {
+            case .corrupt: return "Проверка файла не пройдена. Скачай его заново."
+            case .noSpace: return "Недостаточно места на iPhone. Освободи место и повтори загрузку."
             case .folder: return "Для загрузки нужна ссылка на один файл, например ZIP."
-            case .changed: return "Файл на Яндекс Диске изменился. Удали старую загрузку и начни заново."
+            case .changed: return "Файл изменился. Удали старую загрузку и начни заново."
             case .rateLimited: return "Яндекс Диск временно ограничил выдачу ссылок. Попробуй чуть позже."
             }
         }
+    }
+}
+
+extension GameDataSource {
+    static func managed(_ url: URL) -> Bool {
+        guard secure(url), url.query == nil, url.fragment == nil,
+              let host = url.host?.lowercased() else { return false }
+        let path = url.pathComponents
+        if host == "files.dzhabaapps.ru" { return path.count > 2 }
+        return host == "s3.ru1.storage.beget.cloud" && path.count >= 5 &&
+            path[1] == "49dc4dd82f2c-drstorefiles" && path[2] == "public"
+    }
+
+    static func direct(_ url: URL) -> Bool {
+        managed(url) && url.pathExtension.lowercased() == "zip" && safeName(url.lastPathComponent)
+    }
+
+    static func digest(_ url: URL) -> String? {
+        guard managed(url) else { return nil }
+        let stem = url.deletingPathExtension().lastPathComponent.lowercased()
+        return stem.utf8.count == 64 && stem.utf8.allSatisfy {
+            (48...57).contains($0) || (97...102).contains($0)
+        } ? stem : nil
+    }
+
+    static func verify(_ file: URL, expected: String) throws {
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        while let part = try handle.read(upToCount: 1024 * 1024), !part.isEmpty {
+            try Task.checkCancellation()
+            hash.update(data: part)
+        }
+        let actual = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        guard actual == expected.lowercased() else { throw Failure.corrupt }
+    }
+
+    static func hasRoom(_ bytes: Int64) -> Bool {
+        guard bytes > 0, let available = try? URL.applicationSupportDirectory.resourceValues(
+            forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        else { return true }
+        return bytes <= available - 64 * 1024 * 1024
+    }
+}
+
+struct TransferRate {
+    private var sample: (time: Double, bytes: Int64)?
+    private var mean: Double = 0
+
+    mutating func update(_ bytes: Int64, total: Int64, now: Double = ProcessInfo.processInfo.systemUptime) -> String? {
+        guard let last = sample, bytes >= last.bytes, now >= last.time, now - last.time < 20 else {
+            sample = (now, bytes)
+            mean = 0
+            return ""
+        }
+        let elapsed = now - last.time
+        guard elapsed >= 1 else { return nil }
+        sample = (now, bytes)
+        let speed = Double(bytes - last.bytes) / elapsed
+        mean = mean > 0 ? 0.7 * mean + 0.3 * speed : speed
+        guard mean >= 1 else { return "" }
+        let rate = mean < 1_000_000 ? "\(max(1, Int(mean / 1000))) КБ/с" : GameDataSource.byteCount(Int64(mean)) + "/с"
+        guard total > bytes else { return rate }
+        let seconds = Int(min(604800, ceil(Double(total - bytes) / mean)))
+        let eta = seconds < 60 ? "\(seconds) с" : seconds < 3600 ? "\((seconds + 59) / 60) мин" : "\(seconds / 3600) ч \(seconds / 60 % 60) мин"
+        return "\(rate) · осталось ≈ \(eta)"
     }
 }
