@@ -82,7 +82,7 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 		let decodedApps = try container.decodeIfPresent([App].self, forKey: .apps)
 		guard
 			let apps = decodedApps,
-			!apps.isEmpty
+			!apps.isEmpty || self.id == "com.dzhaba.apps.repo"
 		else {
 			throw NSError(
 				domain: "FeatherSources",

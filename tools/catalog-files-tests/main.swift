@@ -23,3 +23,10 @@ precondition(malformed.additionalFiles == nil)
 precondition(CatalogFileSize.string(52428800) == "50 МБ")
 precondition(CatalogFileSize.string(23622320128) == "22 ГБ")
 print("Catalog files: legacy decoding, current version size, >20GB metadata, unsafe URL isolation and display formatting passed")
+
+let emptyStore = try JSONDecoder().decode(ASRepository.self, from: Data(#"{"identifier":"com.dzhaba.apps.repo","apps":[]}"#.utf8))
+precondition(emptyStore.apps.isEmpty)
+for invalid in [#"{"identifier":"com.dzhaba.apps.repo"}"#, #"{"identifier":"other","apps":[]}"#] {
+    precondition((try? JSONDecoder().decode(ASRepository.self, from: Data(invalid.utf8))) == nil)
+}
+print("Empty DR Store and malformed source checks passed")
