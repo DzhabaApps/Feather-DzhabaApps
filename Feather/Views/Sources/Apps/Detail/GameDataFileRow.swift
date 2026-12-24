@@ -53,7 +53,7 @@ struct GameDataFileRow: View {
                     Button {
                         savedFolder = false
                         if DownloadNetwork.shared.warn(file.size) { warnMobile = true }
-                        else { download.start(share: file.url, size: file.size) }
+                        else { download.start(share: file.url, size: file.size, title: file.name) }
                     } label: {
                         AdditionalFileAction(title: "Скачать", icon: "arrow.down")
                     }.buttonStyle(.plain)
@@ -93,11 +93,15 @@ struct GameDataFileRow: View {
                             Text(fraction, format: .percent.precision(.fractionLength(0)))
                         }.font(.footnote).monospacedDigit()
                     }
-                    if download.working && !download.details.isEmpty {
-                        Text(download.details).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                    if download.backgroundGain > 0 {
+                        Text("С момента сворачивания +\(GameDataSource.byteCount(download.backgroundGain))")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if download.working {
+                        Text(download.details.isEmpty ? "Уточняем скорость…" : download.details).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
                     }
                     if !download.working {
-                        Button { download.start(share: file.url, size: file.size) } label: {
+                        Button { download.start(share: file.url, size: file.size, title: file.name) } label: {
                             AdditionalFileAction(title: "Продолжить", icon: "arrow.down")
                         }.buttonStyle(.plain)
                     }
@@ -126,7 +130,7 @@ struct GameDataFileRow: View {
             Button("Назад", role: .cancel) {}
         }
         .alert("Скачать через мобильную сеть?", isPresented: $warnMobile) {
-            Button("Скачать") { download.start(share: file.url, size: file.size) }
+            Button("Скачать") { download.start(share: file.url, size: file.size, title: file.name) }
             Button("Отмена", role: .cancel) {}
         } message: { Text("Размер файла — \(GameDataSource.byteCount(file.size)).") }
         .sheet(item: $saving) { item in

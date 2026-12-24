@@ -7,14 +7,51 @@
 
 import SwiftUI
 import Combine
+import UIKit
 import NimbleExtensions
 
 struct DownloadHeaderView: View {
 	@ObservedObject var downloadManager: DownloadManager
 	
-	var body: some View {
-		ZStack {
-			if !downloadManager.downloads.isEmpty {
+    @ObservedObject private var game = GameDataDownload.shared
+    @Environment(\.scenePhase) private var phase
+    @State private var confirmDiscard = false
+
+    var body: some View {
+        VStack(spacing: 4) {
+            if let file = game.transfer, !game.ready, !game.installing {
+                let fraction = min(1, max(0, Double(game.received) / Double(file.size)))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(file.title ?? "Игровые данные").font(.subheadline.bold()).lineLimit(1)
+                        Spacer()
+                        if !game.verifying {
+                            Button(game.working ? "Пауза" : "Продолжить") {
+                                if game.working { game.pause() }
+                                else { game.start(share: file.share, size: file.size) }
+                            }.font(.caption.bold()).buttonStyle(.borderless)
+                            Button { confirmDiscard = true } label: {
+                                Image(systemName: "xmark.circle").padding(4)
+                            }.accessibilityLabel("Отменить загрузку")
+                        }
+                    }
+                    ProgressView(value: fraction)
+                    HStack {
+                        Text(GameDataSource.progressText(received: game.received, total: file.size))
+                        Spacer()
+                        Text(fraction, format: .percent.precision(.fractionLength(0)))
+                    }
+                    Text(game.verifying ? "Проверяем файл…" : game.working
+                         ? (game.details.isEmpty ? "Уточняем скорость…" : game.details)
+                         : (game.error == nil ? "На паузе" : "Загрузка прервалась"))
+                }
+                .font(.caption).monospacedDigit().padding(.horizontal)
+                .confirmationDialog("Отменить загрузку и удалить скачанную часть?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                    Button("Удалить", role: .destructive) { game.discard() }
+                    Button("Оставить", role: .cancel) {}
+                }
+            }
+            if !downloadManager.downloads.isEmpty {
 				VStack {
 					VStack(spacing: 12) {
 						if let firstDownload = downloadManager.downloads.first {
@@ -36,7 +73,17 @@ struct DownloadHeaderView: View {
 				.transition(.move(edge: .top).combined(with: .opacity))
 			}
 		}
-		.animation(.spring(), value: downloadManager.downloads.count)
+		 .animation(.spring(), value: downloadManager.downloads.count)
+        .onChange(of: phase) { newPhase in
+            if newPhase == .background { game.enteredBackground() }
+            if newPhase == .active {
+                game.returnedToApp()
+                for item in downloadManager.downloads where !item.paused && item.progress < 1 {
+                    item.rate.foreground()
+                    item.details = ""
+                }
+            }
+        }
 	}
 }
 

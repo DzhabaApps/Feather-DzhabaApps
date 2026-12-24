@@ -66,8 +66,8 @@ struct SourcesView: View {
                                 } label: {
                                     VStack(alignment: .leading, spacing: 4) {
                                         FRIconCellView(title: app.currentName, subtitle: SourceAppsCellView.appDescription(app: app), iconUrl: app.iconURL)
-                                        if !(app.additionalFiles ?? []).isEmpty {
-                                            Label("Нужны дополнительные файлы", systemImage: "externaldrive")
+                                        if let files = app.additionalFiles, !files.isEmpty {
+                                            Label("Данные · \(GameDataSource.byteCount(files.reduce(Int64(0)) { $0 + $1.size }))", systemImage: "externaldrive")
                                                 .font(.caption).foregroundStyle(.secondary).padding(.leading, 70)
                                         }
                                     }

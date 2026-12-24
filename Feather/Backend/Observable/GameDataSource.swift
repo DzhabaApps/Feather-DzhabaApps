@@ -168,8 +168,17 @@ struct TransferRate {
     private var sample: (time: Double, bytes: Int64)?
     private var mean: Double = 0
 
+    private var settlingUntil: Double = 0
+
+    mutating func foreground(now: Double = ProcessInfo.processInfo.systemUptime) {
+        sample = nil
+        mean = 0
+        settlingUntil = now + 1.5
+    }
+
     mutating func update(_ bytes: Int64, total: Int64, now: Double = ProcessInfo.processInfo.systemUptime) -> String? {
-        guard let last = sample, bytes >= last.bytes, now >= last.time, now - last.time < 20 else {
+        guard now >= settlingUntil else { return "" }
+        guard let last = sample, bytes >= last.bytes, now >= last.time, now - last.time < 5 else {
             sample = (now, bytes)
             mean = 0
             return ""

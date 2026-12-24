@@ -39,8 +39,8 @@ struct SourceAppsCellView: View {
 				}
 				DownloadButtonView(app: app)
 			}
-			if !(app.additionalFiles ?? []).isEmpty {
-				Label("Нужны дополнительные файлы", systemImage: "externaldrive")
+			if let files = app.additionalFiles, !files.isEmpty {
+				Label("Данные · \(GameDataSource.byteCount(files.reduce(Int64(0)) { $0 + $1.size }))", systemImage: "externaldrive")
 					.font(.caption).foregroundStyle(.secondary)
 					.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 70)
 			}

@@ -285,8 +285,8 @@ class DownloadManager: NSObject, ObservableObject {
         }
     }
 
-    func startArchive(from url: URL, id: String = UUID().uuidString) -> Download {
-        let download = Download(id: id, url: url, onlyArchiving: true)
+    func startArchive(from url: URL, displayName: String? = nil, id: String = UUID().uuidString) -> Download {
+        let download = Download(id: id, url: url, displayName: displayName, onlyArchiving: true)
         downloads.append(download)
         return download
     }

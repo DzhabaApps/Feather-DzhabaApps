@@ -28,7 +28,7 @@ final class FeatherAccessManager {
 final class Download {}
 final class DownloadManager {
     static let shared = DownloadManager()
-    func startArchive(from url: URL, id: String) -> Download { Download() }
+    func startArchive(from url: URL, displayName: String?, id: String) -> Download { Download() }
     func cancelDownload(_ download: Download) {}
     var startedDownloads: [URL] = []
     func startDownload(from url: URL) -> Download { startedDownloads.append(url); return Download() }

@@ -233,7 +233,7 @@ final class IncomingPackageImporter: ObservableObject {
         importing = true
         let item = pending.removeFirst()
         importingName = item.source.lastPathComponent
-        let download = DownloadManager.shared.startArchive(from: item.staged, id: "FeatherManualDownload_\(UUID().uuidString)")
+        let download = DownloadManager.shared.startArchive(from: item.staged, displayName: item.source.lastPathComponent, id: "FeatherManualDownload_\(UUID().uuidString)")
         FR.handlePackageFile(item.staged, download: download) { error in
             DownloadManager.shared.cancelDownload(download)
             try? FileManager.default.removeItem(at: item.staged.deletingLastPathComponent())

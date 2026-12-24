@@ -17,6 +17,7 @@ final class GameDataDownload: NSObject, ObservableObject, URLSessionDownloadDele
         var digest: String?
         var verified: Bool?
         var pausedAt: Int64?
+        var title: String?
     }
 
     private struct Block: Codable {
@@ -36,6 +37,33 @@ final class GameDataDownload: NSObject, ObservableObject, URLSessionDownloadDele
     @Published private(set) var details = ""
     @Published private(set) var verifying = false
     private var speed = TransferRate()
+    private var backgroundStart: (UUID, Int64)?
+    @Published private(set) var backgroundGain: Int64 = 0
+
+    func enteredBackground() {
+        backgroundGain = 0
+        if let transfer, working, !savingPause {
+            backgroundStart = (transfer.id, received)
+        } else {
+            backgroundStart = nil
+        }
+    }
+
+    func returnedToApp() {
+        let start = backgroundStart
+        backgroundStart = nil
+        guard let record = transfer else { return }
+        if working, !savingPause {
+            speed.foreground()
+            details = ""
+            if let task, let marker = block(task), marker.id == record.id {
+                received = max(received, min(record.size, marker.range.lowerBound + max(0, task.countOfBytesReceived)))
+            }
+        }
+        if let (id, before) = start, id == record.id {
+            backgroundGain = max(0, received - before)
+        }
+    }
     private var verification: Task<Void, Never>?
     private var resumeFile: URL { root.appendingPathComponent("resume.bin") }
     private var attemptedResume = false
@@ -86,7 +114,7 @@ final class GameDataDownload: NSObject, ObservableObject, URLSessionDownloadDele
                 }
                 if self.task?.state == .suspended { self.task?.resume() }
                 if let task = self.task, let block = self.block(task) {
-                    self.received = block.range.lowerBound + min(task.countOfBytesReceived,
+                    self.received = block.range.lowerBound + min(max(0, task.countOfBytesReceived),
                         block.range.upperBound - block.range.lowerBound + 1)
                 }
             }
@@ -103,12 +131,13 @@ final class GameDataDownload: NSObject, ObservableObject, URLSessionDownloadDele
         return payload(transfer)
     }
 
-    func start(share: URL, size: Int64 = 0) {
+    func start(share: URL, size: Int64 = 0, title: String? = nil) {
         guard !working, !ready, !verifying, !savingPause, GameDataSource.accepts(share) || GameDataSource.direct(share) else { return }
         if let transfer, transfer.share != share {
             error = "Сначала удали прежнюю загрузку."
             return
         }
+        backgroundGain = 0
         directURL = nil
         refreshedExpiredLink = false
         speed = TransferRate()
@@ -119,7 +148,7 @@ final class GameDataDownload: NSObject, ObservableObject, URLSessionDownloadDele
             attemptedResume = true
             launch(session.downloadTask(withResumeData: data), record: transfer)
         } else {
-            resolve(share: share, declared: size)
+            resolve(share: share, declared: size, title: title)
         }
     }
 
@@ -244,7 +273,7 @@ final class GameDataDownload: NSObject, ObservableObject, URLSessionDownloadDele
         try? persist(saved)
     }
 
-    private func resolve(share: URL, declared: Int64 = 0) {
+    private func resolve(share: URL, declared: Int64 = 0, title: String? = nil) {
         working = true
         error = nil
         resolution = Task { @MainActor in
@@ -276,7 +305,7 @@ final class GameDataDownload: NSObject, ObservableObject, URLSessionDownloadDele
                     var values = URLResourceValues()
                     values.isExcludedFromBackup = true
                     try directory.setResourceValues(values)
-                    try persist(Transfer(id: UUID(), share: share, size: size, name: metadata.name, digest: metadata.sha256))
+                    try persist(Transfer(id: UUID(), share: share, size: size, name: metadata.name, digest: metadata.sha256, title: title))
                 }
                 directURL = url
                 guard let record = transfer else { return }
@@ -466,7 +495,9 @@ final class GameDataDownload: NSObject, ObservableObject, URLSessionDownloadDele
             task = nil
             if let data = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
                 saveResume(data, record: record)
-                self.error = "Соединение прервалось. Нажми «Продолжить»."
+                if self.error == nil {
+                    self.error = "Соединение прервалось. Нажми «Продолжить»."
+                }
                 return
             }
             try? files.removeItem(at: resumeFile)

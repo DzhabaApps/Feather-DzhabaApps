@@ -68,3 +68,8 @@ precondition(rate.update(5_000_000, total: 15_000_000, now: 1) == "5 МБ/с · 
 precondition(rate.update(100, total: size, now: 2) == "")
 precondition(rate.update(200, total: size, now: 90) == "")
 print("Managed file URL, SHA-256, rate, ETA and pause recovery checks passed.")
+rate.foreground(now: 91)
+precondition(rate.update(1_000_000_000, total: size, now: 91.1) == "")
+precondition(rate.update(2_000_000_000, total: size, now: 92.4) == "")
+precondition(rate.update(2_100_000_000, total: size, now: 93) == "")
+precondition(rate.update(2_105_000_000, total: 2_115_000_000, now: 94) == "5 МБ/с · осталось ≈ 2 с")
