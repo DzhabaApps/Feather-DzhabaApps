@@ -12,8 +12,7 @@ permissions:
 
 jobs:
   build:
-    # Use the Intel pool for candidate builds while hosted arm64 runners are capacity constrained.
-    runs-on: ${{ github.ref == 'refs/heads/dr-store-interface-audit' && 'macos-15-intel' || 'macos-latest' }}
+    runs-on: macos-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
