@@ -4,7 +4,7 @@ import AltSourceKit
 
 @MainActor
 final class DzhabaCatalogModel: ObservableObject {
-    static let url = URL(string: "https://raw.githubusercontent.com/DzhabaApps/Dzhaba-Apps/refs/heads/main/DzhabaApps.json")!
+    static let url = URL(string: "https://json.dzhabaapps.ru/catalog.json")!
     @Published private(set) var repository: ASRepository?
     @Published private(set) var isLoading = false
     @Published private(set) var error: String?

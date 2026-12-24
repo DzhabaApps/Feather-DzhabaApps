@@ -326,7 +326,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 	}
 	
 	private func _addDefaultSource() {
-		let sourceURL = "https://raw.githubusercontent.com/DzhabaApps/Dzhaba-Apps/refs/heads/main/DzhabaApps.json"
+		let sourceURL = "https://json.dzhabaapps.ru/catalog.json"
 		let importedKey = "dzhabaapps.didImportDefaultSource"
 		let defaults = UserDefaults.standard
 		guard !defaults.bool(forKey: importedKey) else { return }
