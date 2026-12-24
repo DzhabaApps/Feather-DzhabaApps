@@ -58,7 +58,8 @@ struct DownloadButtonView: View {
 					Text(.localized(downloaded == nil ? "Download" : "Install"))
 						.font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.8)
 						.padding(.horizontal, 12).padding(.vertical, 8)
-						.background(Color(uiColor: .quaternarySystemFill)).clipShape(Capsule())
+						.foregroundStyle(downloaded == nil ? Color.accentColor : Color.white)
+						.background(downloaded == nil ? Color.accentColor.opacity(0.12) : Color.accentColor, in: Capsule())
 				}
 				.buttonStyle(.borderless)
 				.disabled(source == nil || installer.isBusy)

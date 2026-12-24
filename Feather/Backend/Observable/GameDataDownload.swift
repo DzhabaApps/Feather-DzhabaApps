@@ -37,21 +37,7 @@ final class GameDataDownload: NSObject, ObservableObject, URLSessionDownloadDele
     @Published private(set) var details = ""
     @Published private(set) var verifying = false
     private var speed = TransferRate()
-    private var backgroundStart: (UUID, Int64)?
-    @Published private(set) var backgroundGain: Int64 = 0
-
-    func enteredBackground() {
-        backgroundGain = 0
-        if let transfer, working, !savingPause {
-            backgroundStart = (transfer.id, received)
-        } else {
-            backgroundStart = nil
-        }
-    }
-
     func returnedToApp() {
-        let start = backgroundStart
-        backgroundStart = nil
         guard let record = transfer else { return }
         if working, !savingPause {
             speed.foreground()
@@ -60,9 +46,7 @@ final class GameDataDownload: NSObject, ObservableObject, URLSessionDownloadDele
                 received = max(received, min(record.size, marker.range.lowerBound + max(0, task.countOfBytesReceived)))
             }
         }
-        if let (id, before) = start, id == record.id {
-            backgroundGain = max(0, received - before)
-        }
+
     }
     private var verification: Task<Void, Never>?
     private var resumeFile: URL { root.appendingPathComponent("resume.bin") }
@@ -137,7 +121,6 @@ final class GameDataDownload: NSObject, ObservableObject, URLSessionDownloadDele
             error = "Сначала удали прежнюю загрузку."
             return
         }
-        backgroundGain = 0
         directURL = nil
         refreshedExpiredLink = false
         speed = TransferRate()

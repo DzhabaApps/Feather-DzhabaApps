@@ -97,18 +97,22 @@ struct AdvancedSettingsView: View {
 
 struct StorageSettingsView: View {
     @State private var files = LocalStorageSnapshot()
+    @ObservedObject private var game = GameDataDownload.shared
+    @State private var freeSpace: Int64?
+    private var dataBusy: Bool { game.working || game.verifying || game.installing }
     @State private var iconBytes: Int64 = 0
     @State private var action: CleanupAction?
     @State private var message = ""
     @State private var showMessage = false
     @ObservedObject private var downloads = DownloadManager.shared
     @ObservedObject private var repositoryInstaller = RepositoryInstallCoordinator.shared
-    private var canClear: Bool { !downloads.isRestoring && downloads.downloads.isEmpty && !repositoryInstaller.isBusy }
+    private var canClear: Bool { !downloads.isRestoring && downloads.downloads.isEmpty && !repositoryInstaller.isBusy && !dataBusy }
     private enum CleanupAction: String, Identifiable {
-        case apps = "Удалить скачанные файлы", work = "Удалить временные файлы", archives = "Удалить сохранённые архивы"
+        case additional = "Удалить дополнительные файлы", apps = "Удалить скачанные файлы", work = "Удалить временные файлы", archives = "Удалить сохранённые архивы"
         var id: String { rawValue }
         var explanation: String {
             switch self {
+            case .additional: return "Удалятся файл и распакованные данные внутри DR Store. Уже экспортированные в «Файлы» копии останутся. Для повторного экспорта потребуется загрузить файл заново."
             case .apps: return "Копии приложений в библиотеке будут удалены. Для повторной установки их нужно скачать заново. Приложения на iPhone, иконки магазина и подписка сохранятся."
             case .work: return "Будут удалены остатки подготовки и установки. Скачанные приложения, иконки магазина и подписка сохранятся."
             case .archives: return "Будут удалены архивы, сохранённые при экспорте из DR Store. Приложения на iPhone и файлы библиотеки сохранятся."
@@ -119,10 +123,15 @@ struct StorageSettingsView: View {
     var body: some View {
         NBList(.localized("Storage")) {
             Section {
-                LabeledContent("Локальные файлы", value: formatted(files.total + iconBytes))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Файлы DR Store").foregroundStyle(.secondary)
+                    Text(formatted(files.total + iconBytes)).font(.largeTitle.bold()).monospacedDigit()
+                    if let freeSpace { Text("На iPhone свободно " + formatted(freeSpace)).font(.footnote) }
+                }
             } footer: { Text("Это файлы внутри DR Store. Установленные на iPhone приложения занимают место отдельно.") }
             Section {
                 LabeledContent("Скачанные приложения", value: formatted(files.apps))
+                LabeledContent("Дополнительные файлы", value: formatted(files.additional))
                 LabeledContent("Сохранённые архивы", value: formatted(files.archives))
                 LabeledContent("Временные файлы", value: formatted(files.work))
                 LabeledContent("Загрузки в процессе", value: formatted(files.transfers))
@@ -134,12 +143,17 @@ struct StorageSettingsView: View {
                     .disabled(!canClear || files.apps + files.work == 0)
                 Button("Удалить временные файлы", systemImage: "sparkles") { action = .work }
                     .disabled(!canClear || files.work == 0)
+                if files.additional > 0 && game.transfer != nil {
+                    Button("Удалить дополнительные файлы", systemImage: "externaldrive") { action = .additional }
+                        .disabled(!canClear)
+                }
                 if files.archives > 0 {
                     Button("Удалить сохранённые архивы", systemImage: "archivebox") { action = .archives }.disabled(!canClear)
                 }
             } footer: { Text(canClear ? "Иконки магазина и подписка сохраняются при очистке." : "Очистка будет доступна после окончания загрузки и установки.") }
         }
-        .task { await updateSize() }
+        .task(id: dataBusy) { await updateSize() }
+        .refreshable { await updateSize() }
         .onChange(of: downloads.downloads.count) { _ in Task { await updateSize() } }
         .confirmationDialog(action?.rawValue ?? "Очистка", isPresented: Binding(get: { action != nil }, set: { if !$0 { action = nil } }), titleVisibility: .visible) {
             if let selected = action {
@@ -152,6 +166,10 @@ struct StorageSettingsView: View {
         guard canClear else { return }
         do {
             switch selected {
+            case .additional:
+                guard game.transfer != nil else { return }
+                game.discard()
+                guard game.transfer == nil else { throw CocoaError(.fileWriteUnknown) }
             case .apps: try Storage.shared.clearDownloadedApps()
             case .work: try LocalAppFiles.clearWork()
             case .archives: try LocalAppFiles.clearChildren(in: FileManager.default.archives)
@@ -163,12 +181,15 @@ struct StorageSettingsView: View {
     }
     private func updateSize() async {
         files = await Task.detached(priority: .utility) { LocalAppFiles.snapshot() }.value
+        let volume = try? URL.documentsDirectory.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+        freeSpace = volume?.volumeAvailableCapacity.map { Int64($0) }
         iconBytes = Int64((ImagePipeline.shared.configuration.dataCache as? DataCache)?.totalSize ?? 0)
     }
 }
 
 struct FizerHelpView: View {
     var subscriptionOnly = false
+    @AppStorage("DRStore.lastIssue") private var lastCode = ""
     @State private var showTroubleshooting = true
 
     var body: some View {
@@ -182,6 +203,14 @@ struct FizerHelpView: View {
                 }
             }
             if !subscriptionOnly {
+                Section("Диагностика") {
+                    if let issue = StoreIssue(rawValue: lastCode) {
+                        NavigationLink("Последняя ошибка · " + issue.rawValue) { StoreIssueHelp(issue: issue) }
+                        Button("Скрыть последнюю ошибку") { lastCode = "" }
+                    }
+                    NavigationLink("Проблема со скачиванием") { StoreIssueHelp(issue: .download) }
+                    NavigationLink("Проблема с установкой") { StoreIssueHelp(issue: .preparation) }
+                }
                 Section("Установка приложений") {
                     DisclosureGroup(isExpanded: $showTroubleshooting) {
                         answer(.localized("Installation troubleshooting"))
@@ -210,5 +239,45 @@ struct FizerHelpView: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 6)
+    }
+}
+
+struct StoreIssueHelp: View {
+    let issue: StoreIssue
+    var bundleID: String? = nil
+    @ObservedObject private var catalog = InstructionCatalog.shared
+
+    private var guidance: String {
+        switch issue {
+        case .preparation, .signing: return "Проверьте свободное место и повторите установку из библиотеки. Если ошибка повторится, отправьте код в поддержку."
+        case .connection: return "Проверьте интернет и повторите попытку. Скачивать приложение заново не нужно."
+        case .response, .expired: return "Откройте библиотеку и нажмите «Установить» ещё раз."
+        case .busy: return "Подождите немного и снова нажмите «Установить»."
+        case .timeout: return "Проверьте, появилось ли приложение на экране «Домой». Если его нет, повторите установку и подтвердите запрос iPhone."
+        case .space: return "Освободите место в настройках iPhone или удалите временные файлы DR Store."
+        case .download: return "Проверьте интернет и свободное место. Нажмите «Продолжить» в панели загрузок. Не закрывайте DR Store свайпом."
+        }
+    }
+    private var report: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        return "DR Store \(version) · iOS \(UIDevice.current.systemVersion) · \(issue.rawValue)"
+    }
+    var body: some View {
+        List {
+            Section("Что можно сделать") {
+                Text(guidance)
+                NavigationLink("Хранилище DR Store") { StorageSettingsView() }
+            }
+            if let id = bundleID, let video = catalog.forApp(id).first {
+                Section("Инструкция для приложения") { InstructionVideoCard(instruction: video) }
+            }
+            Section("Для поддержки") {
+                Text(report).font(.footnote.monospaced()).textSelection(.enabled)
+                ShareLink(item: report) { Label("Поделиться отчётом", systemImage: "square.and.arrow.up") }
+                Link("Написать в поддержку", destination: SubscriptionPresentation.supportURL)
+            }
+        }
+        .navigationTitle("Помощь").navigationBarTitleDisplayMode(.inline)
+        .task { if bundleID != nil { await catalog.load() } }
     }
 }

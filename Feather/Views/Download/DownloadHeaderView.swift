@@ -15,10 +15,72 @@ struct DownloadHeaderView: View {
 	
     @ObservedObject private var game = GameDataDownload.shared
     @Environment(\.scenePhase) private var phase
-    @State private var confirmDiscard = false
+    var incomingName: String?
+    @State private var expanded = false
+    private var hasGame: Bool { game.transfer != nil && !game.ready && !game.installing }
+    private var staging: Bool { incomingName != nil && !downloadManager.downloads.contains { $0.onlyArchiving } }
 
     var body: some View {
-        VStack(spacing: 4) {
+        let count = downloadManager.downloads.count + (hasGame ? 1 : 0) + (staging ? 1 : 0)
+        VStack(spacing: 0) {
+            if count > 0 {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading) {
+                        if hasGame {
+                            GameTransferSummary(expanded: false)
+                        } else if let item = downloadManager.downloads.first {
+                            DownloadItemView(download: item).id(item.id)
+                        } else { stagingRow }
+                    }
+                    Button { expanded = true } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: "arrow.down.circle.fill").font(.title2)
+                            Text("Все · " + String(count)).font(.caption2.bold())
+                        }.frame(minWidth: 44, minHeight: 44)
+                    }.accessibilityLabel("Все загрузки, " + String(count))
+                }
+                .padding(.horizontal).padding(.vertical, 6)
+                .background(.thinMaterial)
+                Divider()
+            }
+        }
+        .sheet(isPresented: $expanded) {
+            NavigationStack {
+                List {
+                    if count == 0 { Label("Нет активных загрузок", systemImage: "checkmark.circle") }
+                    if hasGame { GameTransferSummary(expanded: true) }
+                    if staging { stagingRow }
+                    ForEach(downloadManager.downloads) { item in DownloadItemView(download: item) }
+                }
+                .navigationTitle("Загрузки").navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Готово") { expanded = false } }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .onChange(of: phase) { newPhase in
+            if newPhase == .active {
+                game.returnedToApp()
+                for item in downloadManager.downloads where !item.paused && item.progress < 1 {
+                    item.rate.foreground()
+                    item.details = ""
+                }
+            }
+        }
+	}
+    private var stagingRow: some View {
+        HStack {
+            ProgressView()
+            Text("Импортируем " + (incomingName ?? "IPA")).font(.subheadline).lineLimit(1)
+        }
+    }
+}
+
+private struct GameTransferSummary: View {
+    @ObservedObject private var game = GameDataDownload.shared
+    let expanded: Bool
+    @State private var confirmDiscard = false
+
+    @ViewBuilder var body: some View {
             if let file = game.transfer, !game.ready, !game.installing {
                 let fraction = min(1, max(0, Double(game.received) / Double(file.size)))
                 VStack(alignment: .leading, spacing: 4) {
@@ -43,48 +105,15 @@ struct DownloadHeaderView: View {
                     }
                     Text(game.verifying ? "Проверяем файл…" : game.working
                          ? (game.details.isEmpty ? "Уточняем скорость…" : game.details)
-                         : (game.error == nil ? "На паузе" : "Загрузка прервалась"))
+                         : (game.error == nil ? "На паузе" : (expanded ? game.error ?? "Загрузка прервалась" : "Загрузка прервалась")))
                 }
-                .font(.caption).monospacedDigit().padding(.horizontal)
+                .font(.caption).monospacedDigit()
                 .confirmationDialog("Отменить загрузку и удалить скачанную часть?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                     Button("Удалить", role: .destructive) { game.discard() }
                     Button("Оставить", role: .cancel) {}
                 }
             }
-            if !downloadManager.downloads.isEmpty {
-				VStack {
-					VStack(spacing: 12) {
-						if let firstDownload = downloadManager.downloads.first {
-							DownloadItemView(download: firstDownload)
-							
-							if downloadManager.downloads.count > 1 {
-								HStack {
-									Spacer()
-									Text(verbatim: "+\(downloadManager.downloads.count - 1)")
-										.font(.caption)
-										.foregroundColor(.secondary)
-										.padding(.vertical, 4)
-								}
-							}
-						}
-					}
-					.padding(.horizontal)
-				}
-				.transition(.move(edge: .top).combined(with: .opacity))
-			}
-		}
-		 .animation(.spring(), value: downloadManager.downloads.count)
-        .onChange(of: phase) { newPhase in
-            if newPhase == .background { game.enteredBackground() }
-            if newPhase == .active {
-                game.returnedToApp()
-                for item in downloadManager.downloads where !item.paused && item.progress < 1 {
-                    item.rate.foreground()
-                    item.details = ""
-                }
-            }
-        }
-	}
+    }
 }
 
 struct DownloadItemView: View {
@@ -99,7 +128,7 @@ struct DownloadItemView: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 4) {
 			HStack {
-				Text(download.displayName).font(.subheadline).lineLimit(1)
+				Text((download.onlyArchiving ? "Импорт · " : "") + download.displayName).font(.subheadline).lineLimit(1)
 				Spacer()
 				if progress < 1 && !download.onlyArchiving {
 					Button(paused ? "Продолжить" : "Пауза") {
@@ -107,9 +136,9 @@ struct DownloadItemView: View {
 						else { DownloadManager.shared.pauseDownload(download) }
 					}.font(.caption.bold()).buttonStyle(.borderless)
 				}
-				Button("Отменить", role: .cancel) {
+				if !download.onlyArchiving && progress < 1 { Button("Отменить", role: .cancel) {
 					DownloadManager.shared.cancelDownload(download)
-				}.font(.caption).buttonStyle(.borderless)
+				}.font(.caption).buttonStyle(.borderless) }
 			}
 			
 			ProgressView(value: min(1, max(0, overallProgress)))

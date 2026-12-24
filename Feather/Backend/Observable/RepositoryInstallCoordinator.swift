@@ -158,6 +158,7 @@ final class RepositoryInstallCoordinator: ObservableObject {
     }
 
     private func showError(_ message: String) {
-        UIAlertController.showAlertWithOk(title: .localized("Install"), message: message)
+        UserDefaults.standard.set(StoreIssue.signing.rawValue, forKey: "DRStore.lastIssue")
+        UIAlertController.showAlertWithOk(title: .localized("Install"), message: message + "\nКод " + StoreIssue.signing.rawValue + " · Настройки → Помощь")
     }
 }

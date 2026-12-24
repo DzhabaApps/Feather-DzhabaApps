@@ -30,3 +30,10 @@ for invalid in [#"{"identifier":"com.dzhaba.apps.repo"}"#, #"{"identifier":"othe
     precondition((try? JSONDecoder().decode(ASRepository.self, from: Data(invalid.utf8))) == nil)
 }
 print("Empty DR Store and malformed source checks passed")
+
+let curated = try JSONDecoder().decode(ASRepository.self, from: Data(#"{"identifier":"com.dzhaba.apps.repo","apps":[],"popularApps":["com.demo.game"],"featuredApps":["com.demo.game"]}"#.utf8))
+precondition(curated.popularApps?.first == "com.demo.game")
+let covered = try app(["coverURL":"https://example.com/hero.jpg"])
+precondition(covered.coverURL?.host == "example.com")
+let unsafeCover = try app(["coverURL":"file:///private/cover.jpg"])
+precondition(unsafeCover.coverURL == nil)

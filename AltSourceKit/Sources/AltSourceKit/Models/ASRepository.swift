@@ -34,6 +34,7 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 	// apps, news etc.
 	public var apps: [App]
 	public var featuredApps: [App.ID]?
+	public var popularApps: [String]?
 	public var news: [News]?
 
 	public init(from decoder: any Decoder) throws {
@@ -94,6 +95,7 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 		}
 		
 		self.apps = apps
+		self.popularApps = try? container.decode([String].self, forKey: .popularApps)
 		self.featuredApps =
 			try container.decodeIfPresent([App.ID].self, forKey: .featuredApps) ?? []
 		self.news = try container.decodeIfPresent([News].self, forKey: .news) ?? []
@@ -111,7 +113,7 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 		     headerURL,
 		     tintColor,
 		     apps,
-		     featuredApps,
+		     featuredApps, popularApps,
 		     news
 	}
 	
@@ -195,6 +197,7 @@ extension ASRepository {
 		public var screenshots: Screenshots?
 
 		public var screenshotURLs: [URL]?
+		public var coverURL: URL?
 		
 		public var marketplaceID: String?
 
@@ -305,6 +308,10 @@ extension ASRepository {
 				forKey: .screenshots
 			)
 
+			if let cover = try? container.decode(URL.self, forKey: .coverURL),
+               cover.scheme == "https", cover.host != nil, cover.user == nil, cover.password == nil {
+                self.coverURL = cover
+            }
 			self.screenshotURLs =
 				try container.decodeIfPresent([URL].self, forKey: .screenshotURLs)
 			
@@ -365,7 +372,7 @@ extension ASRepository {
 			case versions, version, versionDate, date, versionDescription, downloadURL,
 			     localizedDescription, iconURL, tintColor, size, category, beta, additionalFiles
 			case permissions, appPermissions
-			case screenshots, screenshotURLs
+			case screenshots, screenshotURLs, coverURL
 			case marketplaceID
 		}
 		

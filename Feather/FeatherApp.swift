@@ -39,7 +39,7 @@ struct FeatherApp: App {
 					.environment(\.locale, Locale(identifier: "ru"))
 			} else {
 			VStack {
-				DownloadHeaderView(downloadManager: downloadManager)
+				DownloadHeaderView(downloadManager: downloadManager, incomingName: incoming.importingName)
 					.transition(.move(edge: .top).combined(with: .opacity))
 				VariedTabbarView()
 					.environment(\.managedObjectContext, storage.context)
@@ -79,7 +79,7 @@ struct FeatherApp: App {
 						Color.black.opacity(0.25).ignoresSafeArea()
 						VStack(spacing: 16) {
 							ProgressView()
-							Text(.localized("Signing" )).font(.headline)
+							Text("Подготавливаем приложение").font(.headline)
 							Text(name).font(.subheadline).lineLimit(2)
 						}.padding(28).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20)).padding()
 					}
@@ -107,15 +107,6 @@ struct FeatherApp: App {
 			.tint(Color(hex: accentHex))
 			.accentColor(Color(hex: accentHex))
 			.onOpenURL(perform: _handleURL)
-			.overlay {
-				if let name = incoming.importingName {
-					VStack(spacing: 12) {
-						ProgressView()
-						Text("Импорт IPA").font(.headline)
-						Text(name).font(.footnote).lineLimit(2)
-					}.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20)).padding()
-				}
-			}
 			.alert("Импорт IPA", isPresented: $incoming.showMessage) {
 				Button("OK", role: .cancel) {}
 			} message: { Text(incoming.message) }

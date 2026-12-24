@@ -36,6 +36,10 @@ final class Stub: URLProtocol, @unchecked Sendable {
 }
 @main struct Checks {
     static func main() async throws {
+        assert(StoreIssue.classify(InstallManifestError.timeout) == .timeout)
+        assert(StoreIssue.classify(URLError(.notConnectedToInternet)) == .connection)
+        assert(StoreIssue.classify(CocoaError(.fileWriteOutOfSpace)) == .space)
+        assert(StoreIssue.classify(NSError(domain: "private", code: 23, userInfo: [NSLocalizedDescriptionKey:"private"])) == .preparation)
         var observation = InstallationObservation()
         let dismissedConsent: [Double?] = [0.1, nil, nil, nil, nil]
         for sample in dismissedConsent {

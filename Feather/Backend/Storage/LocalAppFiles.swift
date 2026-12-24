@@ -62,11 +62,11 @@ enum LocalAppFiles {
         return bytes
     }
 
-    static func snapshot(documents: URL = URL.documentsDirectory, temporary: URL = FileManager.default.temporaryDirectory, transfers: URL = URL.applicationSupportDirectory.appendingPathComponent("FizerDownloads")) -> LocalStorageSnapshot {
+    static func snapshot(documents: URL = URL.documentsDirectory, temporary: URL = FileManager.default.temporaryDirectory, transfers: URL = URL.applicationSupportDirectory.appendingPathComponent("FizerDownloads"), gameData: URL = URL.applicationSupportDirectory.appendingPathComponent("DRStoreGameData")) -> LocalStorageSnapshot {
         let apps = size(of: documents.appendingPathComponent("Signed")) + size(of: documents.appendingPathComponent("Unsigned"))
         let archives = size(of: documents.appendingPathComponent("Archives"))
         let work = ((try? workDirectories(in: temporary)) ?? []).reduce(Int64(0)) { $0 + size(of: $1) }
-        return LocalStorageSnapshot(apps: apps, archives: archives, work: work, transfers: size(of: transfers), other: max(0, size(of: documents) - apps - archives))
+        return LocalStorageSnapshot(apps: apps, archives: archives, work: work, transfers: size(of: transfers), additional: size(of: gameData), other: max(0, size(of: documents) - apps - archives))
     }
 }
 
@@ -75,6 +75,7 @@ struct LocalStorageSnapshot: Sendable {
     var archives: Int64 = 0
     var work: Int64 = 0
     var transfers: Int64 = 0
+    var additional: Int64 = 0
     var other: Int64 = 0
-    var total: Int64 { apps + archives + work + transfers + other }
+    var total: Int64 { apps + archives + work + transfers + additional + other }
 }

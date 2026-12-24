@@ -10,6 +10,7 @@ struct InstallPreviewView: View {
     @State private var progressTask: Task<Void, Never>?
     @State private var deadlineTask: Task<Void, Never>?
     @State private var manifest: InstallManifest?
+    @State private var issue: StoreIssue?
     @State private var shownError = false
     @State private var visible = false
     @State private var foregroundRequired = false
@@ -37,7 +38,7 @@ struct InstallPreviewView: View {
         let radius: CGFloat = { if #available(iOS 26.0, *) { return 28 }; return 10.5 }()
         ZStack {
             InstallProgressView(app: app, viewModel: viewModel).offset(y: canOpenPage ? -20 : 0)
-            Label(waitingForConfirmation ? "Ожидаем подтверждение iOS" : (foregroundRequired ? "Оставьте DR Store открытым до окончания установки" : viewModel.statusLabel), systemImage: viewModel.statusImage)
+            Label(waitingForConfirmation ? "Подтвердите установку на iPhone" : (foregroundRequired ? "Оставьте DR Store открытым до окончания установки" : viewModel.statusLabel), systemImage: viewModel.statusImage)
                 .padding().labelStyle(.titleAndIcon)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .animation(.smooth, value: viewModel.statusImage)
@@ -45,6 +46,13 @@ struct InstallPreviewView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(UIColor.secondarySystemBackground)).cornerRadius(radius).padding()
+        .sheet(isPresented: Binding(get: { issue != nil && !showingSafari }, set: { if !$0 { issue = nil } }),
+               onDismiss: { HeartbeatManager.shared.start(true); dismiss() }) {
+            NavigationStack {
+                StoreIssueHelp(issue: issue ?? .preparation, bundleID: app.identifier)
+                    .toolbar { Button("Готово") { issue = nil } }
+            }
+        }
         .sheet(isPresented: $showingSafari) {
             if let manifest { SafariRepresentableView(url: manifest.page_url).ignoresSafeArea() }
         }
@@ -160,8 +168,10 @@ struct InstallPreviewView: View {
     private func presentError(_ error: Error) {
         guard visible, !shownError else { return }
         shownError = true
-        UIAlertController.showAlertWithOk(title: .localized("Install"), message: error.localizedDescription,
-            action: { HeartbeatManager.shared.start(true); dismiss() })
+        let problem = StoreIssue.classify(error)
+        UserDefaults.standard.set(problem.rawValue, forKey: "DRStore.lastIssue")
+        showingSafari = false
+        issue = problem
     }
     private func openInstallation() {
         guard let url = manifest?.installationURL else { showingSafari = true; return }

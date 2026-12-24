@@ -372,6 +372,7 @@ class DownloadManager: NSObject, ObservableObject {
     }
 
     private func reportError(_ message: String) {
+        UserDefaults.standard.set(StoreIssue.download.rawValue, forKey: "DRStore.lastIssue")
         previewDiagnostic(message)
         if UIApplication.shared.applicationState == .active {
             UIAlertController.showAlertWithOk(title: "Загрузка не завершена", message: message)

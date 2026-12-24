@@ -81,6 +81,11 @@ struct LibraryView: View {
 	var body: some View {
 		NBNavigationView(.localized("Library")) {
 			NBListAdaptable {
+                if !_editMode.isEditing && _searchText.isEmpty {
+                    NavigationLink { LibraryFavorites() } label: {
+                        Label { Text("Избранное") } icon: { Image(systemName: "heart.fill").foregroundStyle(.pink) }
+                    }
+                }
                 if libraryEntries.isEmpty {
                     Text(_searchText.isEmpty ? "Скачайте приложение из каталога — оно появится здесь." : "Ничего не найдено")
                         .foregroundStyle(.secondary)

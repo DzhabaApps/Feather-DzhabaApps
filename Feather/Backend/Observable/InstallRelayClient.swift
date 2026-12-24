@@ -144,3 +144,26 @@ actor InstallManifestClient {
         url.path.hasPrefix(endpoint.path + "/") && url.path.hasSuffix(suffix)
     }
 }
+
+/// Only predefined categories are exposed. Never include a URL, path, token or raw error.
+enum StoreIssue: String {
+    case preparation = "DR-101", connection = "DR-102", response = "DR-103"
+    case expired = "DR-104", busy = "DR-105", timeout = "DR-106"
+    case space = "DR-107", download = "DR-201", signing = "DR-301"
+
+    static func classify(_ error: Error) -> Self {
+        if let failure = error as? InstallManifestError {
+            switch failure {
+            case .unavailable: return .connection
+            case .invalidResponse: return .response
+            case .expired: return .expired
+            case .busy: return .busy
+            case .timeout: return .timeout
+            }
+        }
+        let ns = error as NSError
+        if ns.domain == NSCocoaErrorDomain && ns.code == NSFileWriteOutOfSpaceError { return .space }
+        if ns.domain == NSURLErrorDomain { return .connection }
+        return .preparation
+    }
+}

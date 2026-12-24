@@ -29,16 +29,14 @@ struct SourceAppsDetailView: View {
 	
 	var body: some View {
 		ScrollView {
-			if #available(iOS 18, *) {
-				_header().flexibleHeaderContent()
-			}
+			_header().frame(height: app.coverURL == nil ? 90 : 168).clipped()
 			
 			VStack(alignment: .leading, spacing: 10) {
 				HStack(spacing: 10) {
 					if let iconURL = app.iconURL {
 						LazyImage(url: iconURL) { state in
 							if let image = state.image {
-								image.appIconStyle(size: 111, isCircle: false)
+								image.appIconStyle(size: 92, isCircle: false)
 							} else {
 								standardIcon
 							}
@@ -61,6 +59,10 @@ struct SourceAppsDetailView: View {
 				
 				Divider()
 				_infoPills(app: app)
+                if let total = totalDownload {
+                    LabeledContent("Всего с доп. файлами", value: GameDataSource.byteCount(total))
+                        .font(.subheadline.weight(.medium))
+                }
 				Divider()
                 
 				if let files = app.additionalFiles, !files.isEmpty {
@@ -115,15 +117,10 @@ struct SourceAppsDetailView: View {
                 
 				NBSection(.localized("Information")) {
 					VStack(spacing: 12) {
-						if let size = app.currentSize {
-							_infoRow(title: .localized("Size"), value: size.formattedByteCount)
-						}
-						
-						_infoRow(title: .localized("Category"), value: CatalogCategory.resolve(bundleID: app.id, metadata: app.category).title)
-						
-						if let version = app.currentVersion {
-							_infoRow(title: .localized("Version"), value: version)
-						}
+						if let minimum = app.currentAppVersion?.minOSVersion {
+                            _infoRow(title: "Совместимость", value: "iOS \(minimum) и новее")
+                        }
+                        _infoRow(title: .localized("Category"), value: CatalogCategory.resolve(bundleID: app.id, metadata: app.category).title)
 						
 						if let date = app.currentDate?.date {
 							_infoRow(title: .localized("Updated"), value: DateFormatter.localizedString(from: date, dateStyle: .medium, timeStyle: .none))
@@ -144,7 +141,6 @@ struct SourceAppsDetailView: View {
 				}
 			}())
 		}
-		.flexibleHeaderScrollView()
 		.task { await InstructionCatalog.shared.load() }
 		.shouldSetInset()
 		.toolbar {
@@ -152,9 +148,9 @@ struct SourceAppsDetailView: View {
 				ToolbarItem(placement: .topBarTrailing) {
 					let saved = CatalogFavorites(favoriteData).contains(id)
 					Button {
-						favoriteData = CatalogFavorites(favoriteData).toggling(id)
+						withAnimation(.easeInOut(duration: 0.2)) { favoriteData = CatalogFavorites(favoriteData).toggling(id) }
 					} label: {
-						Image(systemName: saved ? "heart.fill" : "heart")
+						Image(systemName: saved ? "heart.fill" : "heart").foregroundStyle(saved ? Color.pink : Color.accentColor).scaleEffect(saved ? 1.12 : 1)
 					}
 					.accessibilityLabel(saved ? "Убрать из избранного" : "Добавить в избранное")
 				}
@@ -183,7 +179,7 @@ struct SourceAppsDetailView: View {
 	}
 	
 	var standardIcon: some View {
-		Image("App_Unknown").appIconStyle(size: 111, isCircle: false)
+		Image("App_Unknown").appIconStyle(size: 92, isCircle: false)
 	}
 	
 	var standardHeader: some View {
@@ -197,40 +193,28 @@ struct SourceAppsDetailView: View {
 
 // MARK: - SourceAppsDetailView (Extension): Builders
 extension SourceAppsDetailView {
-	@available(iOS 18.0, *)
-	@ViewBuilder
-	private func _header() -> some View {
-		ZStack {
-			if let iconURL = source.currentIconURL {
-				LazyImage(url: iconURL) { state in
-					if let image = state.image {
-						image.resizable()
-							.aspectRatio(contentMode: .fill)
-							.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-							.clipped()
-					} else {
-						standardHeader
-					}
-				}
-			} else {
-				standardHeader
-			}
-			
-			NBVariableBlurView()
-				.rotationEffect(.degrees(-180))
-				.overlay(
-					LinearGradient(
-						gradient: Gradient(colors: [
-							Color.black.opacity(0.8),
-							Color.black.opacity(0)
-						]),
-						startPoint: .top,
-						endPoint: .bottom
-					)
-				)
-		}
-	}
-	
+    @ViewBuilder private func _header() -> some View {
+        ZStack {
+            Color.accentColor.opacity(0.20)
+            if let url = app.coverURL ?? app.iconURL {
+                LazyImage(url: url) { state in
+                    if let image = state.image {
+                        image.resizable().scaledToFill()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .blur(radius: app.coverURL == nil ? 26 : 0)
+                    }
+                }
+            }
+            LinearGradient(colors: [.black.opacity(0.18), Color(uiColor: .systemBackground).opacity(0.95)],
+                           startPoint: .top, endPoint: .bottom)
+        }
+    }
+
+    private var totalDownload: Int64? {
+        guard let size = app.currentSize, let files = app.additionalFiles, !files.isEmpty else { return nil }
+        return files.reduce(size) { value, file in value + min(Int64.max - value, file.size) }
+    }
+
 	@ViewBuilder
 	private func _infoPills(app: ASRepository.App) -> some View {
 		let pillItems = _buildPills(from: app)
@@ -255,8 +239,8 @@ extension SourceAppsDetailView {
 			pills.append(NBPillItem(title: version, icon: "tag", color: Color.accentColor))
 		}
 		
-		if let size = app.size {
-			pills.append(NBPillItem(title: size.formattedByteCount, icon: "archivebox", color: .secondary))
+		if let size = app.currentSize {
+			pills.append(NBPillItem(title: GameDataSource.byteCount(size), icon: "archivebox", color: .secondary))
 		}
 		
 		return pills

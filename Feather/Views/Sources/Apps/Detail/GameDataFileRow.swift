@@ -93,10 +93,6 @@ struct GameDataFileRow: View {
                             Text(fraction, format: .percent.precision(.fractionLength(0)))
                         }.font(.footnote).monospacedDigit()
                     }
-                    if download.backgroundGain > 0 {
-                        Text("С момента сворачивания +\(GameDataSource.byteCount(download.backgroundGain))")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
                     if download.working {
                         Text(download.details.isEmpty ? "Уточняем скорость…" : download.details).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
                     }
